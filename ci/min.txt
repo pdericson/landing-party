@@ -1,0 +1,4 @@
+# The minimum dependencies in pyproject.toml, for ci/test.sh min.
+jinja2==3.0.0
+pyyaml==6.0
+packaging==21.0

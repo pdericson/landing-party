@@ -1,0 +1,30 @@
+# The tests on each supported Python, plus the minimum dependencies on the
+# oldest. Keep the versions in step with ci/matrix.sh, which runs the same
+# ci/test.sh locally in podman.
+name: test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: python ${{ matrix.python }}${{ matrix.deps && ' (minimum dependencies)' || '' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
+        deps: [""]
+        include:
+          - python: "3.9"
+            deps: min
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - run: ci/test.sh ${{ matrix.deps }}

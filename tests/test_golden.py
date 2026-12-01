@@ -1,0 +1,54 @@
+"""Golden file: render the example's page with fake lookups and compare it
+with tests/golden/debian-versions.md.
+
+After an intended output change, regenerate it and review the diff:
+
+    UPDATE_GOLDEN=1 python -m pytest tests/test_golden.py
+"""
+
+import os
+import shutil
+
+import pytest
+
+import landing_party
+from conftest import REPO
+
+GOLDEN = REPO / "tests" / "golden" / "debian-versions.md"
+
+
+@pytest.fixture
+def demo(tmp_path, monkeypatch):
+    dest = tmp_path / "demo"
+    shutil.copytree(REPO / "tests" / "fixtures" / "demo", dest,
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    monkeypatch.chdir(dest)
+    return dest
+
+
+def test_fixture_template_is_the_example(demo):
+    example = REPO / "example" / "templates" / "debian-versions.md.j2"
+    assert (demo / "templates" / "debian-versions.md.j2").read_text() == example.read_text()
+
+
+@pytest.mark.parametrize("doc, block, source", [
+    ("README.md", "jinja", "example/templates/debian-versions.md.j2"),
+    ("README.md", "markdown", "example/reports/debian-versions.md"),
+    ("COPILOT.md", "jinja", "example/templates/debian-versions.md.j2"),
+    ("COPILOT.md", "python", "example/lookups.py"),
+])
+def test_docs_embed_the_example(doc, block, source):
+    text = (REPO / doc).read_text(encoding="utf-8")
+    example = (REPO / source).read_text(encoding="utf-8")
+    assert f"```{block}\n{example}```\n" in text
+
+
+def test_golden(demo, capsys):
+    assert landing_party.main(["render"]) == 1  # one exec fails
+    err = capsys.readouterr().err
+    assert ("✗ debian-versions: os_release(apps, batch-5c6b-fghij, batch): "
+            "error: unable to upgrade connection: container not found") in err
+    actual = (demo / "reports" / "debian-versions.md").read_text()
+    if os.environ.get("UPDATE_GOLDEN"):
+        GOLDEN.write_text(actual, encoding="utf-8")
+    assert actual == GOLDEN.read_text(encoding="utf-8")

@@ -1,0 +1,23 @@
+---
+title: Debian versions
+status:
+  debian:
+    green: ">= 13"   # stable: 13 (trixie); bump both when 14 is released
+    amber: ">= 12"   # oldstable: 12 (bookworm)
+---
+
+Running workloads whose images are based on Debian, and whether they're on
+the current stable release. Oldstable is amber; anything older is red.
+Images based on other distributions, such as Ubuntu or Alpine, aren't listed.
+
+| Namespace | Workload | Pods | Image | Debian | Status |
+|---|---|--:|---|---|---|
+{% for w in workloads() %}
+{% set os = os_release(w.namespace, w.pod, w.container) %}
+{% if os and os.id == "debian" %}
+| {{ w.namespace }} | {{ w.workload }} | {{ w.pods }} | `{{ w.image }}` | {{ os.version_id }} ({{ os.codename }}) | {{ os.version_id | rag("debian") }} |
+{% endif %}
+{% endfor %}
+
+Containers that couldn't be checked (no `cat` in the image) aren't listed
+either. Failed checks are listed at the top.
