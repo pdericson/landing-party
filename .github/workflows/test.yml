@@ -1,6 +1,6 @@
 # The tests on each supported Python, plus the minimum dependencies on the
-# oldest. Keep the versions in step with ci/matrix.sh, which runs the same
-# ci/test.sh locally in podman.
+# oldest. Each job runs in the same python:<v>-slim image as ci/matrix.sh,
+# which runs the same ci/test.sh locally in podman; keep the versions in step.
 name: test
 
 on:
@@ -14,6 +14,7 @@ jobs:
   test:
     name: python ${{ matrix.python }}${{ matrix.deps && ' (minimum dependencies)' || '' }}
     runs-on: ubuntu-latest
+    container: docker.io/library/python:${{ matrix.python }}-slim
     strategy:
       fail-fast: false
       matrix:
@@ -24,7 +25,4 @@ jobs:
             deps: min
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with:
-          python-version: ${{ matrix.python }}
-      - run: ci/test.sh ${{ matrix.deps }}
+      - run: sh ci/test.sh ${{ matrix.deps }}
