@@ -1,0 +1,35 @@
+# Publish to PyPI when a GitHub release is published. The release tag must be
+# v<__version__>. Uses trusted publishing: PyPI trusts this workflow in the
+# `pypi` environment, so no token is stored in the repo.
+name: publish
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write  # for trusted publishing
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check the tag matches __version__
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' src/landing_party/__init__.py)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "release tag $GITHUB_REF_NAME doesn't match __version__ $version" >&2
+            exit 1
+          fi
+      - name: Build
+        run: |
+          python3 -m venv /tmp/build
+          /tmp/build/bin/pip install --quiet build twine
+          /tmp/build/bin/python -m build
+          /tmp/build/bin/twine check --strict dist/*
+      - uses: pypa/gh-action-pypi-publish@release/v1

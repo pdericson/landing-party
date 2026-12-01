@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling>=1.18"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
@@ -7,7 +7,8 @@ name = "landing-party"
 dynamic = ["version"]
 description = "Report-first monitoring: render Jinja2-templated markdown reports from live lookups"
 readme = "README.md"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.9"
 dependencies = [
     "jinja2>=3.0",
@@ -18,7 +19,6 @@ classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Console",
     "Intended Audience :: System Administrators",
-    "License :: OSI Approved :: MIT License",
     "Operating System :: POSIX",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
@@ -31,6 +31,10 @@ classifiers = [
     "Topic :: System :: Systems Administration",
 ]
 
+[project.urls]
+Source = "https://github.com/pdericson/landing-party"
+Issues = "https://github.com/pdericson/landing-party/issues"
+
 [project.optional-dependencies]
 test = ["pytest>=7"]
 
@@ -41,7 +45,7 @@ landing-party = "landing_party:main"
 path = "src/landing_party/__init__.py"
 
 [tool.hatch.build.targets.sdist]
-include = ["src", "tests", "README.md", "LICENSE"]
+include = ["/src", "/tests", "/example", "/README.md", "/COPILOT.md", "/LICENSE"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
