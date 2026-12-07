@@ -1,5 +1,7 @@
 # landing-party
 
+[![PyPI](https://img.shields.io/pypi/v/landing-party)](https://pypi.org/project/landing-party/)
+
 _Send a landing party before you build the monitoring._
 
 `landing-party` does **report-first monitoring**: answer today's question
