@@ -36,7 +36,7 @@ from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Font
 from packaging.version import InvalidVersion, Version
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 __all__ = ["LookupFailed", "lookup", "main"]
 
 TIMEOUT = 60  # seconds, for each command run by ctx.run
