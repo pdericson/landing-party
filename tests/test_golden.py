@@ -7,6 +7,7 @@ After an intended output change, regenerate it and review the diff:
 """
 
 import os
+import re
 import shutil
 
 import openpyxl
@@ -41,7 +42,9 @@ def test_fixture_template_is_the_example(demo):
 def test_docs_embed_the_example(doc, block, source):
     text = (REPO / doc).read_text(encoding="utf-8")
     example = (REPO / source).read_text(encoding="utf-8")
-    assert f"```{block}\n{example}```\n" in text
+    # The stamp changes whenever the example is re-rendered; the rest mustn't.
+    stamp = re.compile(r"^(updated: |> \*\*Updated\*\* ).*$", re.M)
+    assert stamp.sub(r"\1...", f"```{block}\n{example}```\n") in stamp.sub(r"\1...", text)
 
 
 def test_golden(demo, capsys):
