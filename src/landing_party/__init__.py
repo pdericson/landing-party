@@ -24,12 +24,16 @@ import traceback
 import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
+from io import BytesIO
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
 import jinja2
+import openpyxl
 import yaml
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+from openpyxl.styles import Font
 from packaging.version import InvalidVersion, Version
 
 __version__ = "0.1.0"
@@ -401,11 +405,25 @@ def _width(text: str) -> int:
                for c in text)
 
 
+def _cells(line: str) -> list[str]:
+    """A table row's cells. An escaped \\| is part of a cell, not a separator."""
+    line = line.strip()
+    line = line[1:] if line.startswith("|") else line
+    line = line[:-1] if line.endswith("|") and not line.endswith("\\|") else line
+    return [cell.strip() for cell in re.split(r"(?<!\\)\|", line)]
+
+
+def _is_rule(row: list[str]) -> bool:
+    """Whether a table row is the |---|--:| line under the header."""
+    return all(re.fullmatch(r":?-+:?", c) for c in row)
+
+
 def _align_table(lines: list[str]) -> list[str]:
-    rows = [[cell.strip() for cell in line.strip().strip("|").split("|")] for line in lines]
+    rows = [_cells(line) for line in lines]
+    has_rule = len(rows) > 1 and _is_rule(rows[1])
     ncols = max(len(r) for r in rows)
     rows = [r + [""] * (ncols - len(r)) for r in rows]
-    rule = rows[1] if len(rows) > 1 and all(re.fullmatch(r":?-+:?", c) for c in rows[1]) else None
+    rule = rows[1] if has_rule else None
     widths = [max([3] + [_width(r[i]) for r in rows if r is not rule]) for i in range(ncols)]
     out = []
     for r in rows:
@@ -525,13 +543,13 @@ def _describe(e: BaseException) -> str:
     return f"{where}{type(e).__name__}: {e}"
 
 
-def _atomic_write(path: Path, text: str) -> None:
-    """Write to a temp file, then rename, so a failure never leaves half a page."""
+def _atomic_write(path: Path, data: str | bytes) -> None:
+    """Write to a temp file, then rename, so a failure never leaves half a file."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
-            f.write(text)
+        with os.fdopen(fd, "wb") as f:
+            f.write(data.encode("utf-8") if isinstance(data, str) else data)
             f.flush()
             os.fsync(f.fileno())
         umask = os.umask(0)
@@ -546,9 +564,138 @@ def _atomic_write(path: Path, text: str) -> None:
         raise
 
 
+# --------------------------------------------------------------------------
+# The spreadsheet: a page's tables, for ad hoc analysis
+# --------------------------------------------------------------------------
+
+_HEADING = re.compile(r"^#{1,6}\s+(.*?)[\s#]*$")
+_INLINE = [
+    (re.compile(r"\[([^\]]*)\]\([^)]*\)"), r"\1"),  # [text](url)
+    (re.compile(r"`([^`]*)`"), r"\1"),
+    (re.compile(r"(\*\*|__)(.+?)\1"), r"\2"),
+    (re.compile(r"\\([\\`*_|\[\]#])"), r"\1"),  # \| and other escapes
+]
+_NUMBER = re.compile(r"-?\d+(\.\d+)?")
+
+
+def _plain(text: str) -> str:
+    """Markdown cell text as plain text: no backticks, bold or link syntax."""
+    for pattern, repl in _INLINE:
+        text = pattern.sub(repl, text)
+    return ILLEGAL_CHARACTERS_RE.sub("", text).strip()
+
+
+@dataclass
+class _Table:
+    section: str
+    header: list[str]
+    rows: list[list[str]]
+    right: list[bool]  # right-aligned (--:) columns, which hold numbers
+
+
+def _tables(text: str, section: str) -> list[_Table]:
+    """The markdown tables in a rendered page, each with the heading above it
+    (``section`` until there is one)."""
+    tables: list[_Table] = []
+    block: list[str] = []
+    for line in text.split("\n") + [""]:
+        if line.lstrip().startswith("|"):
+            block.append(line)
+            continue
+        if block:
+            rows = [_cells(row) for row in block]
+            if len(rows) > 1 and _is_rule(rows[1]):
+                ncols = len(rows[0])
+                right = [c.endswith(":") and not c.startswith(":") for c in rows[1]]
+                tables.append(_Table(section, rows[0], [(r + [""] * ncols)[:ncols] for r in rows[2:]],
+                                     (right + [False] * ncols)[:ncols]))
+            block = []
+        m = _HEADING.match(line)
+        if m and _plain(m.group(1)):
+            section = _plain(m.group(1))
+    return tables
+
+
+def _sheet_name(section: str, taken: set[str]) -> str:
+    """A unique, valid sheet name (31 characters, none of []:*?/\\) for a section."""
+    base = " ".join(re.sub(r"[\[\]:*?/\\]", " ", section).split()).strip("'") or "Table"
+    name, n = base[:31], 1
+    while name.lower() in taken:
+        n += 1
+        name = base[:31 - len(f" ({n})")] + f" ({n})"
+    taken.add(name.lower())
+    return name
+
+
+def _cell(text: str, numeric: bool) -> str | int | float | None:
+    text = _plain(text)
+    if numeric and _NUMBER.fullmatch(text):
+        return float(text) if "." in text else int(text)
+    return text or None
+
+
+def _append(sheet: Any, values: Sequence[Any], bold: bool = False) -> None:
+    sheet.append(list(values))
+    for cell in sheet[sheet.max_row]:
+        if cell.data_type == "f":  # text such as "=x" is text, never a formula
+            cell.data_type = "s"
+        if bold:
+            cell.font = Font(bold=True)
+
+
+def _fit_columns(sheet: Any) -> None:
+    for column in sheet.columns:
+        width = max((_width(str(c.value)) for c in column if c.value is not None), default=0)
+        sheet.column_dimensions[column[0].column_letter].width = min(max(width + 2, 8), 60)
+
+
+def _workbook(tables: list[_Table], title: str, report: ReportInfo, summary: str,
+              issues: list[Issue]) -> bytes:
+    """An .xlsx with an About sheet (the provenance) and a sheet per table."""
+    wb = openpyxl.Workbook()
+    about = wb.active
+    about.title = "About"
+    not_live = "Values were current at the time of this update. They are not live."
+    for key, value in [("Title", title), ("Updated", report.updated.strftime("%Y-%m-%d %H:%M %Z")),
+                       ("Updated by", report.updated_by), ("Host", report.host),
+                       ("Template", report.template), ("Summary", summary)]:
+        if value:
+            _append(about, [key, value])
+    _append(about, [])
+    _append(about, [not_live])
+    if issues:
+        _append(about, [])
+        _append(about, ["Failed lookups"], bold=True)
+        for issue in issues:
+            _append(about, [issue.lookup, issue.message])
+    for cell in about["A"]:
+        cell.font = Font(bold=True)
+    _fit_columns(about)
+
+    taken = {"about"}
+    for table in tables:
+        sheet = wb.create_sheet(_sheet_name(table.section, taken))
+        _append(sheet, [_plain(h) for h in table.header], bold=True)
+        for row in table.rows:
+            _append(sheet, [_cell(c, numeric) for c, numeric in zip(row, table.right)])
+        sheet.freeze_panes = "A2"
+        sheet.auto_filter.ref = sheet.dimensions
+        _fit_columns(sheet)
+
+    updated = report.updated.astimezone(timezone.utc).replace(tzinfo=None)
+    wb.properties.title = title
+    wb.properties.creator = wb.properties.lastModifiedBy = report.updated_by
+    wb.properties.created = wb.properties.modified = updated
+    wb.properties.description = f"Rendered from {report.template} on {report.host}. {not_live}"
+    out = BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
 def render_page(root: Path, template: str, env: jinja2.Environment, layout: Mapping[str, str],
                 *, strict: bool = False, verbose: bool = False, dry_run: bool = False) -> PageResult:
-    """Render ``templates/<template>`` and, unless dry run, write ``reports/<name>.md``.
+    """Render ``templates/<template>`` and, unless dry run, write ``reports/<name>.md``,
+    and ``reports/<name>.xlsx`` if the page has tables (or remove an old one).
 
     Problems in the page don't raise: they come back in ``.error`` and ``.issues``.
     """
@@ -587,6 +734,13 @@ def render_page(root: Path, template: str, env: jinja2.Environment, layout: Mapp
                    + "---\n\n" + text)
     if not dry_run:
         _atomic_write(result.path, result.text)
+        xlsx = result.path.with_suffix(".xlsx")
+        title = str(meta.get("title") or name)
+        tables = _tables(text, title)
+        if tables:
+            _atomic_write(xlsx, _workbook(tables, title, report, result.summary, result.issues))
+        elif xlsx.exists():
+            xlsx.unlink()
     return result
 
 
@@ -624,6 +778,15 @@ LOOKUPS_STUB = '''"""Lookups for this reports repo. See the landing-party README
 from landing_party import LookupFailed, lookup
 '''
 
+GITIGNORE_STUB = """\
+# The virtual environment from the landing-party README's Getting started.
+.venv/
+
+# Spreadsheets are rebuilt on every render, for ad hoc analysis. Commit the
+# markdown; if a spreadsheet is worth keeping, save it somewhere else.
+reports/*.xlsx
+"""
+
 # The defaults, commented out, so later changes to LAYOUT still apply.
 REPORT_YAML_STUB = ("# To change a line, uncomment it and `layout:`. An empty value removes it.\n"
                     "# layout:\n"
@@ -632,13 +795,16 @@ REPORT_YAML_STUB = ("# To change a line, uncomment it and `layout:`. An empty va
 
 
 def cmd_init(args: argparse.Namespace) -> int:
-    """Create templates/, reports/, lookups.py and report.yaml. Existing ones are kept."""
+    """Create templates/, reports/, lookups.py, report.yaml and .gitignore.
+    Existing ones are kept."""
     root = Path.cwd()
-    stubs = {"lookups.py": LOOKUPS_STUB, "report.yaml": REPORT_YAML_STUB}
+    stubs = {"lookups.py": LOOKUPS_STUB, "report.yaml": REPORT_YAML_STUB, ".gitignore": GITIGNORE_STUB}
     for name in ("templates/", "reports/", *stubs):
         path = root / name
         if path.exists():
             _err(f"kept {name} (already exists)")
+            if name == ".gitignore" and "reports/*.xlsx" not in path.read_text(encoding="utf-8"):
+                _err("    add reports/*.xlsx to it: spreadsheets aren't meant to be committed")
             continue
         if name.endswith("/"):
             path.mkdir()
@@ -648,13 +814,32 @@ def cmd_init(args: argparse.Namespace) -> int:
     return 0
 
 
+def _choose(reports: Sequence[str], available: Sequence[str]) -> list[str]:
+    """The templates named on the command line, as debian-versions,
+    templates/debian-versions.md.j2 or reports/debian-versions.md."""
+    names: list[str] = []
+    for report in reports:
+        name = Path(report).name
+        for suffix in (".md.j2", ".md"):
+            if name.endswith(suffix):
+                name = name[:-len(suffix)]
+                break
+        if f"{name}.md.j2" not in available:
+            have = ", ".join(n[:-len(".md.j2")] for n in available)
+            raise ReportError(f"no template templates/{name}.md.j2 (there are: {have})")
+        if f"{name}.md.j2" not in names:
+            names.append(f"{name}.md.j2")
+    return names
+
+
 def cmd_render(args: argparse.Namespace) -> int:
     root = Path.cwd()
     if not (root / "templates").is_dir():
         raise ReportError("no templates/ directory here")
-    names = sorted(p.name for p in (root / "templates").glob("*.md.j2"))
-    if not names:
+    available = sorted(p.name for p in (root / "templates").glob("*.md.j2"))
+    if not available:
         raise ReportError("no templates to render in templates/")
+    names = _choose(args.reports, available) if args.reports else available
     layout = load_layout(root)
     env = make_environment(root, load_lookups(root))
     results: list[PageResult] = []
@@ -686,9 +871,11 @@ def _parser() -> argparse.ArgumentParser:
                                 description="Report-first monitoring: render markdown reports from live lookups.")
     sub = p.add_subparsers(dest="command", metavar="COMMAND")
     sub.required = True
-    i = sub.add_parser("init", help="create templates/, reports/, lookups.py and report.yaml here")
+    i = sub.add_parser("init", help="create templates/, reports/, lookups.py, report.yaml and .gitignore here")
     i.set_defaults(func=cmd_init)
-    r = sub.add_parser("render", help="render every template in templates/ to reports/")
+    r = sub.add_parser("render", help="render the templates in templates/ to reports/")
+    r.add_argument("reports", nargs="*", metavar="REPORT",
+                   help="render only these, e.g. debian-versions (default: all)")
     r.add_argument("--dry-run", action="store_true",
                    help="run the lookups, write nothing, print the markdown to stdout")
     r.add_argument("--strict", action="store_true",

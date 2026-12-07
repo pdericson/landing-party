@@ -1,12 +1,12 @@
 ---
-updated: 2026-11-30 11:27:32+13:00
+updated: 2026-12-07 22:02:00+13:00
 updated_by: pdericson
 summary: 🔴 1 · 🟡 1 · 🟢 1
 ---
 
 # Debian versions
 
-> **Updated** 2026-11-30 11:27 NZDT by pdericson. Values were current at the time of this update. They are not live.
+> **Updated** 2026-12-07 22:02 NZDT by pdericson. Values were current at the time of this update. They are not live.
 
 **Summary:** 🔴 1 · 🟡 1 · 🟢 1
 

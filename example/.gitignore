@@ -1,0 +1,3 @@
+# Spreadsheets are rebuilt on every render, for ad hoc analysis. Commit the
+# markdown; if a spreadsheet is worth keeping, save it somewhere else.
+reports/*.xlsx

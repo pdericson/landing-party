@@ -178,6 +178,14 @@ class TestTables:
         _, body = project.quick("| a | b |\n|---|---|\n| long cell |\n")
         assert body.splitlines()[2] == "| long cell |     |"
 
+    def test_an_escaped_pipe_is_part_of_its_cell(self, project):
+        _, body = project.quick("| a | n |\n|---|--:|\n| `x\\|y` | 1 |\n")
+        assert body.splitlines() == ["| a      |   n |", "| ------ | --: |", "| `x\\|y` |   1 |"]
+
+    def test_a_long_row_keeps_the_alignment(self, project):
+        _, body = project.quick("| a | n |\n|---|--:|\n| x | 1 | extra |\n")
+        assert body.splitlines()[1:] == ["| --- | --: | ----- |", "| x   |   1 | extra |"]
+
     def test_separate_tables_are_aligned_separately(self, project):
         _, body = project.quick("| a |\n|---|\n| xx |\n\ntext\n\n| bbbbbb |\n|---|\n")
         assert body.splitlines() == ["| a   |", "| --- |", "| xx  |", "", "text", "",
@@ -282,6 +290,33 @@ class TestCommandLine:
         assert proc.returncode == 0 and "1 page: 1 ok" in proc.stderr
 
 
+class TestNamedReports:
+    @pytest.fixture
+    def three(self, project):
+        for name in ("a", "b", "c"):
+            project.template(name, name)
+        return project
+
+    def test_renders_only_the_named_reports(self, three):
+        result = three.render("c", "a")
+        assert result.code == 0
+        assert result.err.splitlines() == ["✓ c", "✓ a", "2 pages: 2 ok, 0 failed"]
+        assert sorted(p.name for p in (three.root / "reports").iterdir()) == ["a.md", "c.md"]
+
+    @pytest.mark.parametrize("arg", ["b", "templates/b.md.j2", "reports/b.md", "b.md"])
+    def test_a_report_can_be_named_by_its_template_or_page(self, three, arg):
+        assert three.render(arg).err.splitlines()[0] == "✓ b"
+
+    def test_a_name_given_twice_renders_once(self, three):
+        assert three.render("a", "templates/a.md.j2").err.splitlines()[-1] == "1 page: 1 ok, 0 failed"
+
+    def test_an_unknown_name_renders_nothing(self, three):
+        result = three.render("a", "nope")
+        assert result.code == 2
+        assert result.err == "landing-party: no template templates/nope.md.j2 (there are: a, b, c)\n"
+        assert not (three.root / "reports").exists()
+
+
 class TestInit:
     def test_creates_a_skeleton(self, project):
         (project.root / "templates").rmdir()
@@ -290,7 +325,16 @@ class TestInit:
         assert (project.root / "templates").is_dir() and (project.root / "reports").is_dir()
         assert "from landing_party import LookupFailed, lookup" in (project.root / "lookups.py").read_text()
         assert result.err == ("created templates/\ncreated reports/\ncreated lookups.py\n"
-                              "created report.yaml\n")
+                              "created report.yaml\ncreated .gitignore\n")
+        assert "reports/*.xlsx" in (project.root / ".gitignore").read_text()
+
+    def test_says_to_ignore_spreadsheets_in_an_existing_gitignore(self, project):
+        project.write(".gitignore", "*.log\n")
+        result = project.run("init")
+        assert "kept .gitignore (already exists)\n    add reports/*.xlsx to it" in result.err
+        assert (project.root / ".gitignore").read_text() == "*.log\n"
+        project.write(".gitignore", "reports/*.xlsx\n")
+        assert "add reports/*.xlsx" not in project.run("init").err
 
     def test_report_yaml_is_the_defaults_commented_out(self, project):
         project.run("init")

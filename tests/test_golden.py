@@ -9,6 +9,7 @@ After an intended output change, regenerate it and review the diff:
 import os
 import shutil
 
+import openpyxl
 import pytest
 
 import landing_party
@@ -52,3 +53,8 @@ def test_golden(demo, capsys):
     if os.environ.get("UPDATE_GOLDEN"):
         GOLDEN.write_text(actual, encoding="utf-8")
     assert actual == GOLDEN.read_text(encoding="utf-8")
+    wb = openpyxl.load_workbook(demo / "reports" / "debian-versions.xlsx")
+    assert wb.sheetnames == ["About", "Debian versions"]
+    rows = list(wb["Debian versions"].iter_rows(values_only=True))
+    assert rows[0] == ("Namespace", "Workload", "Pods", "Image", "Debian", "Status")
+    assert rows[-1] == ("sandbox", "Pod/sid", 1, "debian:sid", "None (forky)", "⚪ Unknown")

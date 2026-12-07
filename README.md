@@ -32,7 +32,7 @@ In your reports repo:
 python3 -m venv .venv && . .venv/bin/activate
 echo landing-party >> requirements.txt
 pip install -r requirements.txt
-landing-party init   # templates/, reports/, a lookups.py stub, report.yaml
+landing-party init   # templates/, reports/, a lookups.py stub, report.yaml, .gitignore
 ```
 
 ## A report
@@ -42,7 +42,7 @@ templates/
   debian-versions.md.j2  # one template per page -> reports/debian-versions.md
 lookups.py               # your lookups
 report.yaml              # optional: change the page layout
-reports/                 # rendered output, committed to git
+reports/                 # rendered output: .md committed to git, .xlsx not
 ```
 
 This is `templates/debian-versions.md.j2`, from
@@ -206,6 +206,22 @@ check how old a page is. Before any lookup runs, `landing-party` captures
 `report.updated`, `report.updated_by`, `report.host` and `report.template`,
 which templates and layout lines can use.
 
+### The spreadsheet
+
+If a page has tables, `render` also writes `reports/<name>.xlsx`: a
+companion for ad hoc analysis (sorting, filtering, pivot tables). It's
+rebuilt on every render and git-ignored. Commit the markdown, and save a
+spreadsheet somewhere else if it's worth keeping.
+
+- Each table gets a sheet, named after the heading above it (the page title
+  for a table before any `##` heading).
+- Cells are plain text: backticks, bold and link syntax are dropped. Columns
+  you right-align (`--:`) become numbers where they can, so they sort and
+  sum; other columns stay text, so a version such as `12.10` keeps its zero.
+- The first sheet, About, carries the provenance: title, when and by whom it
+  was updated, the template, the summary and any failed lookups, and that
+  the values are not live.
+
 ### Changing the layout
 
 The heading, Updated line and footer can be changed in `report.yaml`. They
@@ -226,13 +242,15 @@ doesn't render fails the page.
 
 ```
 landing-party init
-landing-party render [--dry-run] [--strict] [-v]
+landing-party render [--dry-run] [--strict] [-v] [REPORT ...]
 ```
 
 `init` creates the skeleton in the current directory. It never overwrites.
 
 `render` renders every `templates/*.md.j2` to `reports/`, atomically, so a
-failed page leaves the previous version in place.
+failed page leaves the previous version in place. Name reports to render
+just those, e.g. `landing-party render debian-versions` (or
+`templates/debian-versions.md.j2`, so tab completion works).
 
 - `--dry-run` runs the lookups, writes nothing and prints the markdown. It's
   a quick check that your logins work.
@@ -245,17 +263,18 @@ failed page leaves the previous version in place.
 1 page: 1 ok, 0 failed
 ```
 
-| Exit code | Meaning                                                                     |
-|-----------|-----------------------------------------------------------------------------|
-| 0         | Every page rendered with no failed lookups                                  |
-| 1         | A page failed, or a lookup failed                                           |
-| 2         | A repo problem: no `templates/`, a bad `report.yaml`, a broken `lookups.py` |
+| Exit code | Meaning                                                                                             |
+| --------- | --------------------------------------------------------------------------------------------------- |
+| 0         | Every page rendered with no failed lookups                                                          |
+| 1         | A page failed, or a lookup failed                                                                   |
+| 2         | A repo problem: no `templates/`, a bad `report.yaml`, a broken `lookups.py`, an unknown report name |
 
 ## Non-goals
 
 - caching of any kind
 - a plugin registry, installer or self-update command (pip covers these)
-- HTML, PDF, email or Confluence output
+- other output: HTML, PDF, email or Confluence (the spreadsheet is a
+  companion to the markdown, not a replacement)
 - a scheduler, a server, a web UI or a service-account mode
 - Ansible as the runtime (Ansible can be a data source through `ctx.run`)
 
@@ -268,7 +287,8 @@ python -m pytest
 UPDATE_GOLDEN=1 python -m pytest tests/test_golden.py   # after an intended output change
 ```
 
-Supported: Python 3.9+ with jinja2 >= 3.0, pyyaml >= 6.0 and packaging >= 21.0.
+Supported: Python 3.9+ with jinja2 >= 3.0, pyyaml >= 6.0, packaging >= 21.0
+and openpyxl >= 3.0.
 GitHub Actions runs the tests on each supported Python, and with the minimum
 dependencies on 3.9. `ci/matrix.sh` does the same locally in podman.
 

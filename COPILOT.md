@@ -23,10 +23,11 @@ templates/
   debian-versions.md.j2  # one template per page -> reports/debian-versions.md
 lookups.py               # all lookups, in this one file
 report.yaml              # optional; only for changing heading/Updated line/footer
-reports/                 # rendered output, committed
+reports/                 # rendered output: .md committed; .xlsx git-ignored
 ```
 
-`landing-party render` renders every `templates/*.md.j2`. `--dry-run`
+`landing-party render` renders every `templates/*.md.j2`, or just the ones
+named (`landing-party render debian-versions`). `--dry-run`
 prints to stdout and writes nothing. `-v` shows each command, its output and
 the full stderr of failures. `--strict` makes any failed lookup fail its page.
 
@@ -35,6 +36,12 @@ The tool wraps each template's output in a fixed layout: heading (from
 of failed lookups, **the template's output**, a legend generated from the
 rules, and a footer. So a template is only the page body: no heading, no
 legend, no "last updated" text. Markdown tables are aligned automatically.
+
+Each page with tables also gets `reports/<name>.xlsx`, a sheet per table,
+for ad hoc analysis. A sheet is named after the `##` heading above its
+table (the page title before any heading), so give tables headings when a
+page has more than one. Right-aligned columns (`--:`) become numbers in the
+spreadsheet; mark count and number columns that way.
 
 ## Lookups (`lookups.py`)
 
