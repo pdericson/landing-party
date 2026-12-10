@@ -36,7 +36,7 @@ from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Font
 from packaging.version import InvalidVersion, Version
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 __all__ = ["LookupFailed", "lookup", "main"]
 
 TIMEOUT = 60  # seconds, for each command run by ctx.run
@@ -573,7 +573,7 @@ _INLINE = [
     (re.compile(r"\[([^\]]*)\]\([^)]*\)"), r"\1"),  # [text](url)
     (re.compile(r"`([^`]*)`"), r"\1"),
     (re.compile(r"(\*\*|__)(.+?)\1"), r"\2"),
-    (re.compile(r"\\([\\`*_|\[\]#])"), r"\1"),  # \| and other escapes
+    (re.compile(r"\\\|"), "|"),  # only \| is escaped: other backslashes are data
 ]
 _NUMBER = re.compile(r"-?\d+(\.\d+)?")
 

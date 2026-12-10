@@ -80,6 +80,16 @@ def test_cells_are_plain_text_and_right_aligned_columns_are_numbers(project):
     ]
 
 
+def test_backslashes_are_kept(project):
+    project.template("p", r"""
+        | Share | Code |
+        |---|---|
+        | \\server\share | `C:\x\*` |
+        """)
+    project.render()
+    assert values(workbook(project)["p"])[1] == [r"\\server\share", r"C:\x\*"]
+
+
 def test_text_that_looks_like_a_formula_stays_text(project):
     project.template("p", "| a |\n|---|\n| =1+1 |\n")
     project.render()
