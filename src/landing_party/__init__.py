@@ -33,10 +33,10 @@ import jinja2
 import openpyxl
 import yaml
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
-from openpyxl.styles import Font
+from openpyxl.styles import Font, PatternFill
 from packaging.version import InvalidVersion, Version
 
-__version__ = "0.2.1"
+__version__ = "0.2.2"
 __all__ = ["LookupFailed", "lookup", "main"]
 
 TIMEOUT = 60  # seconds, for each command run by ctx.run
@@ -627,6 +627,13 @@ def _sheet_name(section: str, taken: set[str]) -> str:
     return name
 
 
+# Excel draws emoji in monochrome, so a cell that is just a traffic light is
+# also coloured: Excel's own Good, Neutral and Bad styles, and grey.
+_LIGHTS = {str(s): (Font(color=font), PatternFill("solid", fgColor=fill))
+           for s, font, fill in [(GREEN, "006100", "C6EFCE"), (AMBER, "9C5700", "FFEB9C"),
+                                 (RED, "9C0006", "FFC7CE"), (UNKNOWN, "404040", "D9D9D9")]}
+
+
 def _cell(text: str, numeric: bool) -> str | int | float | None:
     text = _plain(text)
     if numeric and _NUMBER.fullmatch(text):
@@ -637,6 +644,8 @@ def _cell(text: str, numeric: bool) -> str | int | float | None:
 def _append(sheet: Any, values: Sequence[Any], bold: bool = False) -> None:
     sheet.append(list(values))
     for cell in sheet[sheet.max_row]:
+        if cell.value in _LIGHTS:
+            cell.font, cell.fill = _LIGHTS[cell.value]
         if cell.data_type == "f":  # text such as "=x" is text, never a formula
             cell.data_type = "s"
         if bold:

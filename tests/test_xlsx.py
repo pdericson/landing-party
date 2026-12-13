@@ -80,6 +80,30 @@ def test_cells_are_plain_text_and_right_aligned_columns_are_numbers(project):
     ]
 
 
+def test_traffic_light_cells_are_coloured(project):
+    # Excel draws emoji in monochrome; LibreOffice shows them in colour.
+    project.template("p", """
+        ---
+        status:
+          v:
+            green: ">= 3"
+            amber: ">= 2"
+        ---
+        | v | Status |
+        |---|---|
+        {% for v in [3, 2, 1, none] %}
+        | {{ v }} | {{ v | rag("v") }} |
+        {% endfor %}
+        """)
+    project.render()
+    sheet = workbook(project)["p"]
+    cells = [sheet.cell(row, 2) for row in range(2, 6)]
+    assert [c.value for c in cells] == ["🟢 Green", "🟡 Amber", "🔴 Red", "⚪ Unknown"]
+    assert [c.fill.fgColor.rgb[-6:] for c in cells] == ["C6EFCE", "FFEB9C", "FFC7CE", "D9D9D9"]
+    assert sheet["A2"].fill.fill_type is None
+    assert values(workbook(project)["About"])[5] == ["Summary", "🔴 1 · 🟡 1 · 🟢 1 · ⚪ 1"]
+
+
 def test_backslashes_are_kept(project):
     project.template("p", r"""
         | Share | Code |

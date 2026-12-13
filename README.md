@@ -220,6 +220,8 @@ spreadsheet somewhere else if it's worth keeping.
 - Cells are plain text: backticks, bold and link syntax are dropped. Columns
   you right-align (`--:`) become numbers where they can, so they sort and
   sum; other columns stay text, so a version such as `12.10` keeps its zero.
+- A cell that is just a traffic light (`🔴 Red`) is also coloured red,
+  amber, green or grey, because Excel draws emoji in monochrome.
 - The first sheet, About, carries the provenance: title, when and by whom it
   was updated, the template, the summary and any failed lookups, and that
   the values are not live.
